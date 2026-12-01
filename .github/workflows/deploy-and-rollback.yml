@@ -12,7 +12,7 @@ on:
           - deploy
           - rollback
       target_component:
-        description: "Thành phần cần deploy/rollback (all = Backend + Worker + Frontend SWA)"
+        description: "Thành phần cần deploy/rollback (all = API + Worker + Frontend SWA)"
         required: true
         default: "all"
         type: choice
@@ -27,11 +27,6 @@ on:
         required: false
         default: ""
         type: string
-      maven_project_dir:
-        description: "Thư mục chứa pom.xml (mặc định backend-core-api cho API hoặc prototypes/tv3-worker cho Worker)"
-        required: true
-        default: "backend-core-api"
-        type: string
 
 permissions:
   id-token: write
@@ -41,6 +36,7 @@ permissions:
 jobs:
   build-or-fetch-artifact:
     name: "Prepare Release Artifact (${{ inputs.action_mode }})"
+    if: inputs.target_component != 'frontend'
     runs-on: ubuntu-latest
 
     steps:
@@ -56,14 +52,24 @@ jobs:
           java-version: "21"
           cache: "maven"
 
-      - name: Package Spring Boot JAR & Record Version Metadata
+      - name: Package API & Worker Spring Boot JARs
         if: inputs.action_mode == 'deploy'
         run: |
-          mvn -B -ntp -f "${{ inputs.maven_project_dir }}/pom.xml" clean package
           mkdir -p release-bundle
-          cp "${{ inputs.maven_project_dir }}"/target/*.jar release-bundle/app.jar
+          if [ "${{ inputs.target_component }}" != "worker" ]; then
+            mvn -B -ntp -f backend-core-api/pom.xml clean package -DskipTests
+            API_JAR=$(find backend-core-api/target -maxdepth 1 -name '*.jar' ! -name '*.original' | head -n 1)
+            cp "${API_JAR}" release-bundle/api.jar
+          fi
+          if [ "${{ inputs.target_component }}" != "api" ]; then
+            mvn -B -ntp -f prototypes/tv3-worker/pom.xml clean package -DskipTests
+            WORKER_JAR=$(find prototypes/tv3-worker/target -maxdepth 1 -name '*.jar' ! -name '*.original' | head -n 1)
+            cp "${WORKER_JAR}" release-bundle/worker.jar
+          fi
           echo "commit=${GITHUB_SHA}" > release-bundle/release-info.txt
+          echo "mode=${{ inputs.action_mode }}" >> release-bundle/release-info.txt
           echo "built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> release-bundle/release-info.txt
+          ls -lh release-bundle/
 
       - name: Archive Release Bundle for Future Rollback (Retained 30 Days)
         if: inputs.action_mode == 'deploy'
@@ -77,7 +83,7 @@ jobs:
         if: inputs.action_mode == 'rollback'
         run: |
           if [ -z "${{ inputs.rollback_run_id }}" ]; then
-            echo "::error::Bạn phải nhập rollback_run_id (Run ID của lần deploy ổn định trước đó) khi chạy chế độ rollback!"
+            echo "::error::Bạn phải nhập rollback_run_id khi chạy chế độ rollback!"
             exit 1
           fi
 
@@ -90,7 +96,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: release-bundle/
 
-      - name: Upload Selected Bundle for Deployment Stage
+      - name: Re-publish Selected Bundle for Deploy Job
         if: inputs.action_mode == 'rollback'
         uses: actions/upload-artifact@v4
         with:
@@ -100,6 +106,7 @@ jobs:
 
   deploy-to-azure:
     name: "Deploy / Rollback on Azure App Service"
+    if: inputs.target_component != 'frontend'
     needs: build-or-fetch-artifact
     runs-on: ubuntu-latest
 
@@ -114,6 +121,7 @@ jobs:
         run: |
           echo "=== Executing ${{ inputs.action_mode }} for ${{ inputs.target_component }} ==="
           cat release-bundle/release-info.txt
+          ls -lh release-bundle/
 
       - name: Azure Login via OIDC Federated Credentials (Zero Static Secret)
         uses: azure/login@v2
@@ -124,33 +132,56 @@ jobs:
 
       - name: Deploy / Rollback API App Service
         if: inputs.target_component == 'all' || inputs.target_component == 'both' || inputs.target_component == 'api'
-        uses: azure/webapps-deploy@v3
-        with:
-          app-name: ${{ vars.AZURE_API_APP_NAME }}
-          package: release-bundle/app.jar
+        run: |
+          az webapp deploy \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --name "${{ vars.AZURE_API_APP_NAME }}" \
+            --src-path release-bundle/api.jar \
+            --type jar --clean true --timeout 300000
 
       - name: Deploy / Rollback Worker App Service
         if: inputs.target_component == 'all' || inputs.target_component == 'both' || inputs.target_component == 'worker'
-        uses: azure/webapps-deploy@v3
-        with:
-          app-name: ${{ vars.AZURE_WORKER_APP_NAME }}
-          package: release-bundle/app.jar
+        run: |
+          az webapp deploy \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --name "${{ vars.AZURE_WORKER_APP_NAME }}" \
+            --src-path release-bundle/worker.jar \
+            --type jar --clean true --timeout 300000
 
       - name: Verify API HTTPS Health Endpoint Post-Deployment
         if: inputs.target_component == 'all' || inputs.target_component == 'both' || inputs.target_component == 'api'
         run: |
           API_URL="https://${{ vars.AZURE_API_APP_NAME }}.azurewebsites.net/actuator/health"
-          echo "Checking health at ${API_URL} ..."
-          for i in $(seq 1 12); do
-            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${API_URL}" || true)
+          echo "Checking API health at ${API_URL} ..."
+          for i in $(seq 1 18); do
+            STATUS=$(curl -s -o /tmp/api_health.json -w "%{http_code}" "${API_URL}" || true)
             echo "Attempt ${i}: HTTP ${STATUS}"
-            if [ "${STATUS}" = "200" ]; then
-              echo "Health check passed (HTTP 200)!"
+            if [ "${STATUS}" = "200" ] && grep -q '"UP"' /tmp/api_health.json; then
+              cat /tmp/api_health.json
               exit 0
             fi
             sleep 10
           done
-          echo "::error::API Health check did not return 200 within 120 seconds."
+          cat /tmp/api_health.json || true
+          echo "::error::API Health check did not return UP within 180 seconds."
+          exit 1
+
+      - name: Verify Worker HTTPS Health Endpoint Post-Deployment
+        if: inputs.target_component == 'all' || inputs.target_component == 'both' || inputs.target_component == 'worker'
+        run: |
+          WORKER_URL="https://${{ vars.AZURE_WORKER_APP_NAME }}.azurewebsites.net/actuator/health"
+          echo "Checking Worker health at ${WORKER_URL} ..."
+          for i in $(seq 1 18); do
+            STATUS=$(curl -s -o /tmp/worker_health.json -w "%{http_code}" "${WORKER_URL}" || true)
+            echo "Attempt ${i}: HTTP ${STATUS}"
+            if [ "${STATUS}" = "200" ] && grep -q '"UP"' /tmp/worker_health.json; then
+              cat /tmp/worker_health.json
+              exit 0
+            fi
+            sleep 10
+          done
+          cat /tmp/worker_health.json || true
+          echo "::error::Worker Health check did not return UP within 180 seconds."
           exit 1
 
   deploy-frontend-swa:
@@ -169,17 +200,21 @@ jobs:
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Build Frontend SPA with Vite Environment Variables
+      - name: Build Frontend SPA
         working-directory: frontend
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || format('https://{0}.azurewebsites.net', vars.AZURE_API_APP_NAME) }}
           VITE_ENTRA_CLIENT_ID: ${{ vars.VITE_ENTRA_CLIENT_ID }}
           VITE_ENTRA_AUTHORITY: ${{ vars.VITE_ENTRA_AUTHORITY }}
           VITE_API_SCOPE: ${{ vars.VITE_API_SCOPE }}
-          VITE_AUTH_MODE: ${{ vars.VITE_AUTH_MODE || 'msal' }}
+          VITE_AUTH_MODE: ${{ vars.VITE_AUTH_MODE }}
         run: |
           npm ci
-          npm run build
+          if [ -z "${VITE_ENTRA_CLIENT_ID}" ]; then
+            npm run build -- --mode mock
+          else
+            npm run build
+          fi
 
       - name: Azure Login via OIDC Federated Credentials
         uses: azure/login@v2

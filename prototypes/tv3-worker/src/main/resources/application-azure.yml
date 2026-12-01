@@ -1,3 +1,18 @@
+spring:
+  main:
+    web-application-type: servlet
+
+server:
+  port: ${WEBSITES_PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
 tv3:
   queue:
     endpoint: ${AZURE_STORAGE_QUEUE_ENDPOINT:}
+    queue-name: ${AZURE_STORAGE_QUEUE_EXPORTS:export-jobs}
+    poison-queue-name: ${AZURE_STORAGE_QUEUE_POISON:export-jobs-poison}

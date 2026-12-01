@@ -1,6 +1,6 @@
 package com.cloudsaas.tv3.worker;
 
-import com.azure.identity.ManagedIdentityCredentialBuilder;
+import com.azure.identity.DefaultAzureCredentialBuilder;
 import com.azure.storage.queue.QueueClient;
 import com.azure.storage.queue.QueueClientBuilder;
 import org.springframework.beans.factory.BeanCreationException;
@@ -75,7 +75,7 @@ public class AzureQueueStorageConfiguration {
         }
         return new QueueClientBuilder()
                 .endpoint(properties.endpoint())
-                .credential(new ManagedIdentityCredentialBuilder().build())
+                .credential(new DefaultAzureCredentialBuilder().build())
                 .queueName(queueName)
                 .buildClient();
     }

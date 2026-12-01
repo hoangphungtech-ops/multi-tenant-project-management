@@ -40,8 +40,22 @@ jobs:
         run: terraform validate
 
   backend-and-worker-test:
-    name: "TV2 & TV3 — Build & Test Spring Boot API and Export Worker (JDK 21)"
+    name: "TV2 & TV3 — Unit Tests + Real PostgreSQL 16 Security E2E (36/36)"
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: saas_db
+          POSTGRES_USER: saasadmin
+          POSTGRES_PASSWORD: ci_local_pg_password_123
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - name: Checkout repository
@@ -54,20 +68,69 @@ jobs:
           java-version: "21"
           cache: "maven"
 
-      - name: TV2 — Compile & Test Backend Core API
+      - name: Setup Node.js 20 & Python 3.12
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: TV2 — Package & Unit Test Backend Core API
         working-directory: backend-core-api
-        run: mvn -B -ntp test
+        run: mvn -B -ntp clean package
 
       - name: TV3 — Run Standalone Export Worker Security Prototype (5/5 cases)
         working-directory: prototypes/tv3-worker
         run: bash scripts/run-tests.sh
 
-      - name: TV3 — Build & Unit Test Spring Boot Export Worker (16+ cases)
+      - name: TV3 — Build & Unit Test Spring Boot Export Worker
         working-directory: prototypes/tv3-worker
         run: mvn -B -ntp test
 
+      - name: E2E — Run All 36 API Security Tests Directly Against Real Java API + PostgreSQL 16 + RS256 OIDC
+        run: |
+          pip install -r tests/security/requirements.txt
+          node tests/security/oidc_local_server.mjs &
+          OIDC_PID=$!
+          sleep 2
+
+          API_JAR=$(find backend-core-api/target -maxdepth 1 -name '*.jar' ! -name '*.original' | head -n 1)
+          SERVER_PORT=18080 \
+          DB_URL=jdbc:postgresql://127.0.0.1:5432/saas_db \
+          DB_USERNAME=saasadmin \
+          DB_PASSWORD=ci_local_pg_password_123 \
+          APP_SECURITY_DEMO_MODE=false \
+          ENTRA_ISSUER_URI=http://127.0.0.1:9000 \
+          ENTRA_JWK_SET_URI=http://127.0.0.1:9000/jwks.json \
+          java -jar "${API_JAR}" > /tmp/ci-api.log 2>&1 &
+          API_PID=$!
+
+          trap "kill ${API_PID} ${OIDC_PID} 2>/dev/null || true" EXIT
+
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:18080/actuator/health | grep -q '"UP"'; then
+              echo "Backend API + PG16 Flyway UP!"
+              break
+            fi
+            sleep 2
+          done
+          curl -sf http://127.0.0.1:18080/actuator/health
+
+          eval "$(python -c '
+          import json, urllib.request
+          d = json.loads(urllib.request.urlopen("http://127.0.0.1:9000/tokens").read())
+          for k in ("TOKEN_A_OWNER", "TOKEN_A_GUEST", "TOKEN_X", "TOKEN_B_OWNER"):
+              print(f"export {k}=\"{d[k]}\"")
+          ')"
+
+          cd tests/security
+          API_TARGET=local API_BASE_URL=http://127.0.0.1:18080 python -m pytest -v
+          python scan_secrets.py evidence
+
   frontend-and-security-qa:
-    name: "TV4 — Build React Frontend & Run Automated Security QA Selfcheck (6/6)"
+    name: "TV4 — Build React Frontend & Selfcheck (6/6) + Secret Scan"
     runs-on: ubuntu-latest
 
     steps:

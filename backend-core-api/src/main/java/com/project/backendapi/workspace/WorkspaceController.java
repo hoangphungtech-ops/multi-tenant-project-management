@@ -2,14 +2,17 @@ package com.project.backendapi.workspace;
 
 import com.project.backendapi.security.CurrentUser;
 import jakarta.validation.Valid;
-import org.springframework.http.*;
+import jakarta.validation.constraints.Size;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import java.util.*;
 
 @RestController
-@RequestMapping("/api/v1/tenants/{tenantId}/workspaces")
+@RequestMapping({"/api/v1/tenants/{tenantId}/workspaces", "/api/v1/orgs/{tenantId}/projects"})
 public class WorkspaceController {
+    public record PatchBody(@Size(max = 160) String name, @Size(max = 4000) String description) {}
     private final WorkspaceService service;
     private final CurrentUser currentUser;
     public WorkspaceController(WorkspaceService service, CurrentUser currentUser) {
@@ -28,6 +31,10 @@ public class WorkspaceController {
     @PutMapping("/{id}")
     public WorkspaceResponse update(@PathVariable UUID tenantId,@PathVariable UUID id,@Valid @RequestBody WorkspaceRequest request) {
         return service.update(tenantId,id,user(),request);
+    }
+    @PatchMapping("/{id}")
+    public WorkspaceResponse patch(@PathVariable UUID tenantId,@PathVariable UUID id,@Valid @RequestBody PatchBody request) {
+        return service.patch(tenantId,id,user(),request.name(),request.description());
     }
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable UUID tenantId,@PathVariable UUID id) {

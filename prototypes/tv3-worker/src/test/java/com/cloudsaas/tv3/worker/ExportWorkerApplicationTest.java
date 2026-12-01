@@ -12,7 +12,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 
-@SpringBootTest(classes = {ExportWorkerApplication.class, ExportWorkerApplicationTest.TestPollerConfiguration.class})
+@SpringBootTest(
+        classes = {ExportWorkerApplication.class, ExportWorkerApplicationTest.TestPollerConfiguration.class},
+        webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class ExportWorkerApplicationTest {
     @Autowired
     private Environment environment;

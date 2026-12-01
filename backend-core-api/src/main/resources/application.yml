@@ -40,10 +40,13 @@ app:
   security:
     demo-mode: ${APP_SECURITY_DEMO_MODE:true}
     audience: ${ENTRA_AUDIENCE:}
+    jwk-set-uri: ${ENTRA_JWK_SET_URI:}
   azure:
     connection-string: ${AZURE_STORAGE_CONNECTION_STRING:}
-    queue-name: ${AZURE_QUEUE_NAME:export-jobs}
-    blob-container: ${AZURE_BLOB_CONTAINER:exports}
+    blob-endpoint: ${AZURE_STORAGE_BLOB_ENDPOINT:}
+    queue-endpoint: ${AZURE_STORAGE_QUEUE_ENDPOINT:}
+    queue-name: ${AZURE_STORAGE_QUEUE_EXPORTS:${AZURE_QUEUE_NAME:export-jobs}}
+    blob-container: ${AZURE_STORAGE_CONTAINER_EXPORTS:${AZURE_BLOB_CONTAINER:exports}}
 
 springdoc:
   swagger-ui:
@@ -53,3 +56,6 @@ management:
     web:
       exposure:
         include: health,info
+  endpoint:
+    health:
+      show-details: always

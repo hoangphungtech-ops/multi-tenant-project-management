@@ -135,12 +135,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _cors(self) -> None:
         origin = self.headers.get("Origin")
-        if origin and re.match(r"^http://(localhost|127\.0\.0\.1):\d+$", origin):
+        if origin and re.match(r"^(http://(localhost|127\.0\.0\.1):\d+|https://[a-z0-9.-]+\.azurestaticapps\.net)$", origin):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Request-Id")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
             self.send_header("Access-Control-Expose-Headers", "X-Request-Id")
+            if self.headers.get("Access-Control-Request-Private-Network") == "true":
+                self.send_header("Access-Control-Allow-Private-Network", "true")
 
     def _send(self, status: int, body=None, content_type: str = "application/json") -> None:
         payload = b""

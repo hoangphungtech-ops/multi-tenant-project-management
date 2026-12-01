@@ -1,30 +1,56 @@
 package com.project.backendapi.export;
 
 import com.azure.storage.queue.QueueClient;
-import com.azure.storage.queue.QueueClientBuilder;
+import com.azure.storage.queue.QueueServiceClient;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
-import org.springframework.util.StringUtils;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
 public class ExportQueueService {
-    private final String connectionString;
+    private final QueueServiceClient queueServiceClient;
     private final String queueName;
+    private final ObjectMapper objectMapper;
 
-    public ExportQueueService(@Value("${app.azure.connection-string:}") String connectionString,
-                              @Value("${app.azure.queue-name:export-jobs}") String queueName) {
-        this.connectionString=connectionString; this.queueName=queueName;
+    public ExportQueueService(
+            @Nullable QueueServiceClient queueServiceClient,
+            @Value("${app.azure.queue-name:export-jobs}") String queueName,
+            ObjectMapper objectMapper) {
+        this.queueServiceClient = queueServiceClient;
+        this.queueName = queueName;
+        this.objectMapper = objectMapper;
     }
 
     public String enqueue(UUID jobId, UUID tenantId) {
-        if (!StringUtils.hasText(connectionString)) {
-            // Local no-credential mode: return a traceable placeholder; configure Azurite connection string to send real messages.
+        if (queueServiceClient == null) {
             return "local-not-sent-" + jobId;
         }
-        QueueClient client = new QueueClientBuilder().connectionString(connectionString).queueName(queueName).buildClient();
-        client.createIfNotExists();
-        var response = client.sendMessage("{\"jobId\":\""+jobId+"\",\"tenantId\":\""+tenantId+"\"}");
-        return response.getMessageId();
+        QueueClient client = queueServiceClient.getQueueClient(queueName);
+        try {
+            client.createIfNotExists();
+        } catch (RuntimeException ignored) {
+            // Queue may already be provisioned by Terraform when using least-privilege RBAC.
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("schemaVersion", 1);
+        payload.put("jobId", jobId.toString());
+        payload.put("claimedTenantId", tenantId.toString());
+        String requestId = MDC.get("request_id");
+        if (requestId != null && !requestId.isBlank()) {
+            payload.put("requestId", requestId);
+        }
+        try {
+            String json = objectMapper.writeValueAsString(payload);
+            return client.sendMessage(json).getMessageId();
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Failed to serialize export queue payload", ex);
+        }
     }
 }
