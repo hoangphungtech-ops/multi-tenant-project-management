@@ -11,7 +11,7 @@ Môi trường Windows, JDK 25.0.5, Maven 3.9.16, Docker Engine 28.5.1, PostgreS
 | Blob lỗi và redelivery | PASS | Container không tồn tại gây lỗi upload và giữ job PENDING. Lượt gửi lại hợp lệ tạo CSV. Delivery trùng sau COMPLETED giữ nguyên ETag. |
 | CSV thực tế | PASS | Tải nội dung từ Blob, so khớp toàn bộ tệp với expected UTF-8/CRLF. Không có workspace tenant B. |
 | Build nguyên bản mã nguồn TV2 | FAIL | `BlobSasService.java:23` thiếu import `com.azure.storage.common.sas.SasProtocol`. Bản tạm dùng để đo local chỉ bổ sung import trong thư mục giải nén ngoài repo. |
-| Launcher Health v? RAM | PASS | Hai container healthy, Worker ??ng g?i kh?i ??ng v?i c?u h?nh heap demo. M?u t?i l?c ki?m tra: PostgreSQL 54,17 MiB, Azurite 35,88 MiB, Worker working set 191.397.888 byte (182,5 MiB). ??y l? m?t m?u th?i ?i?m, kh?ng ph?i m?c ??nh. |
+| Launcher Health và RAM | PASS | Hai container healthy, Worker đóng gói khởi động với cấu hình heap demo. Mẫu tại lúc kiểm tra: PostgreSQL 54,17 MiB, Azurite 35,88 MiB, Worker working set 191.397.888 byte (182,5 MiB). Đây là một mẫu thời điểm, không phải mức mặc định. |
 | Launcher Stop | PASS | Both demo containers exited with code 0. Compose still listed the PostgreSQL and Azurite volumes. |
 | Java 21 runtime | SKIPPED | Lần chạy sử dụng JDK 25.0.5. |
 | Export task qua API và production RLS | SKIPPED | TV2 chưa có bảng tasks, job do API tạo thiếu requester và chưa có quyền lookup worker production đã thống nhất. |
