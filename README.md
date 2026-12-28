@@ -1,6 +1,6 @@
 # Multi-Tenant Project Management SaaS — Final Project 06 (Advanced)
 
-Hệ thống SaaS quản lý dự án và công việc đa tổ chức (**Multi-Tenant**) triển khai trên **Microsoft Azure**, đảm bảo cô lập dữ liệu tuyệt đối giữa các tổ chức từ tầng API, PostgreSQL Row-Level Security (RLS), Private Blob Storage, Background Queue Worker cho đến Logs và Monitoring.
+Hệ thống SaaS quản lý dự án và công việc đa tổ chức (**Multi-Tenant**) thiết kế hướng triển khai trên **Microsoft Azure**, với mục tiêu cô lập dữ liệu giữa các tổ chức ở tầng API, PostgreSQL Row-Level Security (RLS), Private Blob Storage, Background Queue Worker và Monitoring. Phạm vi kết quả cần đọc theo tài liệu từng thành viên.
 
 ---
 
@@ -48,3 +48,11 @@ cd ../prototypes/tv3-worker && mvn test
 # Frontend SPA (Node.js 20+)
 cd ../../frontend && npm ci && npm run build
 ```
+
+## Đóng góp cá nhân — Export Worker (TV3)
+
+- Tích hợp Azure Storage Queue, kiểm tra tenant và membership, retry/poison queue, chống xử lý trùng và xuất CSV riêng tư.
+- [PR #5](https://github.com/hoangphungtech-ops/multi-tenant-project-management/pull/5) đã merge: 17/17 JUnit, 5/5 kiểm thử prototype, 582 request load test local với p95 69,25 ms và 0% lỗi.
+- [Báo cáo kỹ thuật](docs/tv3/final-report.md) · [Kết quả kiểm thử](docs/tv3/test-report.md) · [JSON k6](docs/tv3/k6-summary.json).
+
+Các kết quả trên thuộc phạm vi prototype local của TV3 tại thời điểm PR #5 (PostgreSQL, Azurite). Không suy diễn thành bằng chứng đã kiểm chứng tất cả chức năng production Azure; các giới hạn và điều kiện còn thiếu được ghi trong báo cáo.
